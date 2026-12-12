@@ -36,6 +36,13 @@
       "when": 1797106618015,
       "tag": "0004_catalog_signed_in_only",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1797106784872,
+      "tag": "0005_approved_members_only",
+      "breakpoints": true
     }
   ]
 }

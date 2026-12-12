@@ -71,9 +71,13 @@ function useSession() {
     queryFn: async () => {
       const { data } = await supabase.auth.getUser();
       const user = data.user;
-      if (!user) return { user: null, isModerator: false };
+      if (!user) return { user: null, isModerator: false, isMember: false };
       const { data: roles } = await supabase.from("user_roles").select("role").eq("user_id", user.id);
-      return { user, isModerator: !!roles?.some((r) => r.role === "moderator") };
+      return {
+        user,
+        isModerator: !!roles?.some((r) => r.role === "moderator"),
+        isMember: !!roles?.length,
+      };
     },
   });
 }
@@ -86,7 +90,7 @@ function Index() {
   const [scanOpen, setScanOpen] = useState(false);
   const [authOpen, setAuthOpen] = useState(false);
 
-  const signedIn = !!session?.user;
+  const signedIn = !!session?.isMember;
   const productsQ = useQuery({
     queryKey: ["products", signedIn],
     enabled: signedIn,
@@ -151,7 +155,14 @@ function Index() {
         className="mb-4 bg-card"
       />
 
-      {session && !signedIn && (
+      {session?.user && !signedIn && (
+        <div className="rounded-lg border bg-card p-6 text-center">
+          <p className="font-semibold">Заявка отправлена модератору</p>
+          <p className="mt-1 text-sm text-muted-foreground">Каталог откроется, как только модератор одобрит ваш доступ.</p>
+        </div>
+      )}
+      {session?.isModerator && <Requests />}
+      {session && !session.user && (
         <div className="rounded-lg border bg-card p-6 text-center">
           <p className="mb-3 font-semibold">Войдите, чтобы открыть каталог товаров и цен</p>
           <Button onClick={() => setAuthOpen(true)}>Войти</Button>
@@ -202,6 +213,7 @@ function Index() {
         <Button
           size="lg"
           className="h-14 w-full max-w-md text-base font-bold"
+          disabled={!!session?.user && !signedIn}
           onClick={() => (session?.user ? setScanOpen(true) : setAuthOpen(true))}
         >
           <Barcode small invert /> Сканировать штрихкод
@@ -216,7 +228,7 @@ function Index() {
           {open && (
             <ProductDetail
               product={open}
-              signedIn={!!session?.user}
+              signedIn={signedIn}
               isModerator={!!session?.isModerator}
               onNeedAuth={() => setAuthOpen(true)}
               onDeleted={() => setOpenCode(null)}
@@ -225,6 +237,45 @@ function Index() {
         </SheetContent>
       </Sheet>
     </div>
+  );
+}
+
+function Requests() {
+  const qc = useQueryClient();
+  const q = useQuery({
+    queryKey: ["requests"],
+    queryFn: async () => {
+      const { data, error } = await supabase.from("access_requests").select("user_id, email, created_at").order("created_at", { ascending: false });
+      if (error) throw error;
+      return data ?? [];
+    },
+  });
+  const approve = useMutation({
+    mutationFn: async (id: string) => {
+      const { error } = await supabase.rpc("approve_member", { _user_id: id });
+      if (error) throw error;
+    },
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["requests"] });
+      toast.success("Доступ открыт");
+    },
+    onError: () => toast.error("Не удалось одобрить"),
+  });
+  if (!q.data?.length) return null;
+  return (
+    <section className="mb-4 rounded-lg border-2 border-primary/40 bg-card p-4">
+      <h2 className="mb-2 font-bold">Заявки на доступ</h2>
+      <ul className="space-y-2">
+        {q.data.map((r) => (
+          <li key={r.user_id} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3">
+            <span className="truncate text-sm">{r.email ?? "без почты"}</span>
+            <Button size="sm" disabled={approve.isPending} onClick={() => approve.mutate(r.user_id)}>
+              Одобрить
+            </Button>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 
