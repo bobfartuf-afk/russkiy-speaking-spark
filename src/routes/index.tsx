@@ -1196,5 +1196,3 @@ function Barcode({ small, invert }: { small?: boolean; invert?: boolean }) {
     </span>
   );
 }
-
-
