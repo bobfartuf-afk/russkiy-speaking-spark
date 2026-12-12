@@ -43,6 +43,55 @@
       "when": 1797106784872,
       "tag": "0005_approved_members_only",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797114700612,
+      "tag": "0006_add_admin_role",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1797114740056,
+      "tag": "0007_admin_panel_moderation_and_limits",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1797114769698,
+      "tag": "0008_set_default_limit_twenty",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1797114912539,
+      "tag": "0009_default_submission_author",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1797114939477,
+      "tag": "0010_optional_user_control_arguments",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1797114988693,
+      "tag": "0011_admin_only_deletion",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1797115082038,
+      "tag": "0012_make_barcode_immutable",
+      "breakpoints": true
     }
   ]
 }

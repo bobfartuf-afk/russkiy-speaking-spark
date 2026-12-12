@@ -1,0 +1,1 @@
+alter table public.product_submissions alter column submitted_by set default auth.uid();

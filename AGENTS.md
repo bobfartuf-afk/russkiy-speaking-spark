@@ -30,6 +30,8 @@ use the editor.
 <!-- LOVABLE:END -->
 
 ## Data
-- Catalog lives in Lovable Cloud tables `products` (barcode PK) and `prices`; readable/writable only by approved members (role user or moderator, `is_member()`); new users land in `access_requests` until the moderator approves; product edits by author or moderator; deletes only by `moderator` via RLS — the business rule is that scanned barcodes are permanent.
-- First signed-up user becomes moderator (trigger on auth.users) — owner is the only moderator.
-- Photos/receipts go to the private `photos` bucket (public buckets are blocked by workspace policy); DB stores the storage path, UI shows signed URLs.
+- Catalog lives in Lovable Cloud tables `products` (barcode PK), `prices` and `categories`; readable only by approved, unblocked members (`is_member()`). New users land in `access_requests` until staff approves. The barcode is immutable; only the admin can delete a product or price.
+- The owner has both `admin` and `moderator` roles. There is only one admin: only the admin manages categories, roles, blocks, mutes and limits. Moderators review `product_submissions` and pin individual product fields through `locked_fields`; ordinary users' edits enter that queue instead of updating products directly.
+- The default daily product limit is 20 in `app_settings`; `user_controls` can override it per user. Staff are unlimited. Muted users can read but cannot write; blocked users lose catalog access.
+- Photos/receipts go to the private `photos` bucket (public buckets are blocked by workspace policy); DB stores storage paths or HTTPS receipt links, and the UI creates signed URLs for storage paths.
+- Registration uses server-verified visual CAPTCHA plus Cloud Auth email/password and six-digit signup OTP. Custom auth email templates require a verified sender domain.
