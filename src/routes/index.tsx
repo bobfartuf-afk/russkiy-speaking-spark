@@ -40,7 +40,9 @@ const fmtDate = (d: string) => new Date(d).toLocaleDateString("ru-RU");
 
 async function upload(file: File, folder: string) {
   const ext = file.name.split(".").pop() ?? "jpg";
-  const path = `${folder}/${crypto.randomUUID()}.${ext}`;
+  const { data: u } = await supabase.auth.getUser();
+  if (!u.user) throw new Error("not signed in");
+  const path = `${u.user.id}/${folder}/${crypto.randomUUID()}.${ext}`;
   const { error } = await supabase.storage.from("photos").upload(path, file);
   if (error) throw error;
   return path;
