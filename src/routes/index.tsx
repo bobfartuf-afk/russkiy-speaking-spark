@@ -1,4 +1,4 @@
-# Каталог с нижними вкладками и деревом категорий (src/routes/index.tsx)
+// Каталог с нижними вкладками и деревом категорий.
 
 import { createFileRoute } from "@tanstack/react-router";import { useEffect, useMemo, useRef, useState } from "react";import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";import {
   ChevronDown,
