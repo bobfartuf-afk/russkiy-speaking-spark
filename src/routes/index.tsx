@@ -89,6 +89,7 @@ function Index() {
   const signedIn = !!session?.user;
   const productsQ = useQuery({
     queryKey: ["products", signedIn],
+    enabled: signedIn,
     queryFn: async () => {
       const { data, error } = await supabase
         .from("products")
@@ -150,7 +151,13 @@ function Index() {
         className="mb-4 bg-card"
       />
 
-      {productsQ.isLoading && <p className="py-10 text-center text-muted-foreground">Загрузка…</p>}
+      {session && !signedIn && (
+        <div className="rounded-lg border bg-card p-6 text-center">
+          <p className="mb-3 font-semibold">Войдите, чтобы открыть каталог товаров и цен</p>
+          <Button onClick={() => setAuthOpen(true)}>Войти</Button>
+        </div>
+      )}
+      {productsQ.isLoading && signedIn && <p className="py-10 text-center text-muted-foreground">Загрузка…</p>}
       <ul className="space-y-3">
         {list.map((p) => {
           const min = p.prices.length ? Math.min(...p.prices.map((r) => Number(r.price))) : null;
@@ -184,7 +191,7 @@ function Index() {
             </li>
           );
         })}
-        {!productsQ.isLoading && list.length === 0 && (
+        {signedIn && !productsQ.isLoading && list.length === 0 && (
           <p className="py-10 text-center text-muted-foreground">
             {products.length ? "Ничего не найдено" : "Каталог пуст — отсканируйте первый товар"}
           </p>

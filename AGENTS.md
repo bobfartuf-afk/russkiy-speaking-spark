@@ -30,6 +30,6 @@ use the editor.
 <!-- LOVABLE:END -->
 
 ## Data
-- Catalog lives in Lovable Cloud tables `products` (barcode PK) and `prices`; deletes are allowed only for the `moderator` role via RLS — the business rule is that scanned barcodes are permanent.
+- Catalog lives in Lovable Cloud tables `products` (barcode PK) and `prices`; readable only by signed-in users; product edits by author or moderator; deletes only by `moderator` via RLS — the business rule is that scanned barcodes are permanent.
 - First signed-up user becomes moderator (trigger on auth.users) — owner is the only moderator.
 - Photos/receipts go to the private `photos` bucket (public buckets are blocked by workspace policy); DB stores the storage path, UI shows signed URLs.
