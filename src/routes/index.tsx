@@ -86,15 +86,16 @@ function Index() {
   const [scanOpen, setScanOpen] = useState(false);
   const [authOpen, setAuthOpen] = useState(false);
 
+  const signedIn = !!session?.user;
   const productsQ = useQuery({
-    queryKey: ["products"],
+    queryKey: ["products", signedIn],
     queryFn: async () => {
       const { data, error } = await supabase
         .from("products")
-        .select("barcode, name, photo_url, prices(id, price, address, sold_on, receipt_url)")
+        .select(signedIn ? "barcode, name, photo_url, prices(id, price, address, sold_on, receipt_url)" : "barcode, name, photo_url")
         .order("created_at", { ascending: false });
       if (error) throw error;
-      return (data ?? []) as Product[];
+      return ((data ?? []) as unknown as Product[]).map((p) => ({ ...p, prices: p.prices ?? [] }));
     },
   });
   const products = productsQ.data ?? [];
@@ -176,7 +177,7 @@ function Index() {
                       <p className="font-mono font-semibold text-primary">{rub(min)}</p>
                     </>
                   ) : (
-                    <p className="text-xs text-muted-foreground">нет цен</p>
+                    <p className="text-xs text-muted-foreground">{signedIn ? "нет цен" : "войдите, чтобы видеть цены"}</p>
                   )}
                 </div>
               </button>
@@ -431,7 +432,7 @@ function ProductDetail({
             }}
           />
         )}
-        {sorted.length === 0 && !adding && <p className="text-sm text-muted-foreground">Пока нет ни одной цены.</p>}
+        {sorted.length === 0 && !adding && <p className="text-sm text-muted-foreground">{signedIn ? "Пока нет ни одной цены." : "Войдите, чтобы видеть цены и чеки."}</p>}
         <ul className="mt-3 space-y-2">
           {sorted.map((r, i) => (
             <PriceRow key={r.id} r={r} cheapest={i === 0 && sorted.length > 1} canDelete={isModerator} onDelete={() => void delPrice(r.id)} />
