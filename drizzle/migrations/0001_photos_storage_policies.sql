@@ -1,0 +1,3 @@
+create policy "Read photos" on storage.objects for select to anon, authenticated using (bucket_id = 'photos');
+create policy "Upload photos" on storage.objects for insert to authenticated with check (bucket_id = 'photos');
+create policy "Moderator deletes photos" on storage.objects for delete to authenticated using (bucket_id = 'photos' and (select public.has_role((select auth.uid()), 'moderator')));

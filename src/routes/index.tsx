@@ -1,11 +1,23 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
+import { LovableMark } from "@lovable.dev/cloud-auth-js/react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Toaster } from "@/components/ui/sonner";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { supabase } from "@/integrations/supabase/client";
+import { lovable } from "@/integrations/lovable/index";
 
 export const Route = createFileRoute("/")({
+  head: () => ({
+    meta: [
+      { title: "Ценник — каталог цен с чеками" },
+      { name: "description", content: "Единый каталог товаров и цен, подтверждённых чеками." },
+    ],
+  }),
   component: Index,
 });
 
@@ -13,50 +25,88 @@ type PriceRecord = {
   id: string;
   price: number;
   address: string;
-  date: string;
-  receiptUrl: string;
+  sold_on: string;
+  receipt_url: string;
 };
-
 type Product = {
   barcode: string;
   name: string;
-  photoUrl?: string;
+  photo_url: string | null;
   prices: PriceRecord[];
 };
-
-const demo: Product[] = [
-  {
-    barcode: "4607001771234",
-    name: "Молоко «Простоквашино» 2,5%, 930 мл",
-    prices: [
-      { id: "a", price: 94.9, address: "ул. Ленина, 12 — Пятёрочка", date: "2026-12-10", receiptUrl: "" },
-      { id: "b", price: 109.0, address: "пр. Мира, 45 — Перекрёсток", date: "2026-12-08", receiptUrl: "" },
-    ],
-  },
-  {
-    barcode: "4600494001234",
-    name: "Хлеб «Бородинский», 400 г",
-    prices: [{ id: "c", price: 62.5, address: "ул. Садовая, 3 — Магнит", date: "2026-12-11", receiptUrl: "" }],
-  },
-];
 
 const rub = (n: number) => n.toLocaleString("ru-RU", { style: "currency", currency: "RUB" });
 const fmtDate = (d: string) => new Date(d).toLocaleDateString("ru-RU");
 
+async function upload(file: File, folder: string) {
+  const ext = file.name.split(".").pop() ?? "jpg";
+  const path = `${folder}/${crypto.randomUUID()}.${ext}`;
+  const { error } = await supabase.storage.from("photos").upload(path, file);
+  if (error) throw error;
+  return path;
+}
+
+function useSigned(path: string | null | undefined) {
+  return useQuery({
+    queryKey: ["signed", path],
+    enabled: !!path,
+    staleTime: 50 * 60 * 1000,
+    queryFn: async () => {
+      const { data } = await supabase.storage.from("photos").createSignedUrl(path ?? "", 3600);
+      return data?.signedUrl ?? null;
+    },
+  }).data;
+}
+
+function Photo({ path, className }: { path: string | null; className?: string }) {
+  const url = useSigned(path);
+  return url ? <img src={url} alt="" className={className} /> : null;
+}
+
+function useSession() {
+  return useQuery({
+    queryKey: ["session"],
+    queryFn: async () => {
+      const { data } = await supabase.auth.getUser();
+      const user = data.user;
+      if (!user) return { user: null, isModerator: false };
+      const { data: roles } = await supabase.from("user_roles").select("role").eq("user_id", user.id);
+      return { user, isModerator: !!roles?.some((r) => r.role === "moderator") };
+    },
+  });
+}
+
 function Index() {
-  const [products, setProducts] = useState<Product[]>(demo);
+  const qc = useQueryClient();
+  const session = useSession().data;
   const [query, setQuery] = useState("");
   const [openCode, setOpenCode] = useState<string | null>(null);
   const [scanOpen, setScanOpen] = useState(false);
+  const [authOpen, setAuthOpen] = useState(false);
 
+  const productsQ = useQuery({
+    queryKey: ["products"],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("products")
+        .select("barcode, name, photo_url, prices(id, price, address, sold_on, receipt_url)")
+        .order("created_at", { ascending: false });
+      if (error) throw error;
+      return (data ?? []) as Product[];
+    },
+  });
+  const products = productsQ.data ?? [];
   const open = products.find((p) => p.barcode === openCode) ?? null;
-  const update = (code: string, fn: (p: Product) => Product) =>
-    setProducts((all) => all.map((p) => (p.barcode === code ? fn(p) : p)));
 
-  const onScanned = (code: string) => {
+  const onScanned = async (code: string) => {
     setScanOpen(false);
     if (!products.some((p) => p.barcode === code)) {
-      setProducts((all) => [{ barcode: code, name: "", prices: [] }, ...all]);
+      const { error } = await supabase.from("products").insert({ barcode: code });
+      if (error && error.code !== "23505") {
+        toast.error("Не удалось добавить товар");
+        return;
+      }
+      await qc.invalidateQueries({ queryKey: ["products"] });
     }
     setOpenCode(code);
   };
@@ -67,10 +117,27 @@ function Index() {
 
   return (
     <div className="mx-auto min-h-screen max-w-2xl px-4 pb-28 pt-6">
-      <header className="mb-6">
-        <p className="font-mono text-xs uppercase tracking-widest text-muted-foreground">каталог цен</p>
-        <h1 className="text-4xl font-extrabold tracking-tight">Ценник</h1>
-        <p className="mt-1 text-sm text-muted-foreground">Каждая цена подтверждена чеком и адресом.</p>
+      <Toaster />
+      <header className="mb-6 grid grid-cols-[minmax(0,1fr)_auto] items-start gap-3">
+        <div className="min-w-0">
+          <p className="font-mono text-xs uppercase tracking-widest text-muted-foreground">каталог цен</p>
+          <h1 className="text-4xl font-extrabold tracking-tight">Ценник</h1>
+          <p className="mt-1 text-sm text-muted-foreground">Каждая цена подтверждена чеком и адресом.</p>
+        </div>
+        {session?.user ? (
+          <div className="text-right">
+            {session.isModerator && (
+              <span className="rounded bg-primary px-1.5 py-0.5 text-[10px] font-bold uppercase text-primary-foreground">модератор</span>
+            )}
+            <Button variant="ghost" size="sm" onClick={() => void supabase.auth.signOut()}>
+              Выйти
+            </Button>
+          </div>
+        ) : (
+          <Button variant="outline" size="sm" onClick={() => setAuthOpen(true)}>
+            Войти
+          </Button>
+        )}
       </header>
 
       <Input
@@ -80,9 +147,10 @@ function Index() {
         className="mb-4 bg-card"
       />
 
+      {productsQ.isLoading && <p className="py-10 text-center text-muted-foreground">Загрузка…</p>}
       <ul className="space-y-3">
         {list.map((p) => {
-          const min = p.prices.length ? Math.min(...p.prices.map((r) => r.price)) : null;
+          const min = p.prices.length ? Math.min(...p.prices.map((r) => Number(r.price))) : null;
           return (
             <li key={p.barcode}>
               <button
@@ -90,11 +158,7 @@ function Index() {
                 className="grid w-full grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 rounded-lg border bg-card p-3 text-left transition-colors hover:border-primary"
               >
                 <div className="flex size-14 shrink-0 items-center justify-center overflow-hidden rounded-md bg-muted">
-                  {p.photoUrl ? (
-                    <img src={p.photoUrl} alt="" className="size-full object-cover" />
-                  ) : (
-                    <Barcode small />
-                  )}
+                  {p.photo_url ? <Photo path={p.photo_url} className="size-full object-cover" /> : <Barcode small />}
                 </div>
                 <div className="min-w-0">
                   <p className="truncate font-semibold">{p.name || "Без названия"}</p>
@@ -117,23 +181,66 @@ function Index() {
             </li>
           );
         })}
-        {list.length === 0 && <p className="py-10 text-center text-muted-foreground">Ничего не найдено</p>}
+        {!productsQ.isLoading && list.length === 0 && (
+          <p className="py-10 text-center text-muted-foreground">
+            {products.length ? "Ничего не найдено" : "Каталог пуст — отсканируйте первый товар"}
+          </p>
+        )}
       </ul>
 
       <div className="fixed inset-x-0 bottom-0 flex justify-center bg-gradient-to-t from-background via-background to-transparent p-4">
-        <Button size="lg" className="h-14 w-full max-w-md text-base font-bold" onClick={() => setScanOpen(true)}>
+        <Button
+          size="lg"
+          className="h-14 w-full max-w-md text-base font-bold"
+          onClick={() => (session?.user ? setScanOpen(true) : setAuthOpen(true))}
+        >
           <Barcode small invert /> Сканировать штрихкод
         </Button>
       </div>
 
-      <ScanSheet open={scanOpen} onClose={() => setScanOpen(false)} onCode={onScanned} />
+      <ScanSheet open={scanOpen} onClose={() => setScanOpen(false)} onCode={(c) => void onScanned(c)} />
+      <AuthSheet open={authOpen} onClose={() => setAuthOpen(false)} />
 
       <Sheet open={!!open} onOpenChange={(v) => !v && setOpenCode(null)}>
         <SheetContent side="bottom" className="max-h-[92vh] overflow-y-auto rounded-t-2xl">
-          {open && <ProductDetail product={open} onChange={(fn) => update(open.barcode, fn)} />}
+          {open && (
+            <ProductDetail
+              product={open}
+              signedIn={!!session?.user}
+              isModerator={!!session?.isModerator}
+              onNeedAuth={() => setAuthOpen(true)}
+              onDeleted={() => setOpenCode(null)}
+            />
+          )}
         </SheetContent>
       </Sheet>
     </div>
+  );
+}
+
+function AuthSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const signIn = async (provider: "google" | "lovable") => {
+    const r = await lovable.auth.signInWithOAuth(provider, { redirect_uri: window.location.origin });
+    if (r.error) toast.error("Не удалось войти");
+    else if (!r.redirected) onClose();
+  };
+  return (
+    <Sheet open={open} onOpenChange={(v) => !v && onClose()}>
+      <SheetContent side="bottom" className="rounded-t-2xl">
+        <SheetHeader>
+          <SheetTitle>Войдите, чтобы добавлять товары и цены</SheetTitle>
+        </SheetHeader>
+        <div className="grid gap-2 p-4">
+          <Button variant="outline" onClick={() => void signIn("google")}>
+            Продолжить с Google
+          </Button>
+          <Button variant="outline" onClick={() => void signIn("lovable")}>
+            <LovableMark />
+            Продолжить с Lovable
+          </Button>
+        </div>
+      </SheetContent>
+    </Sheet>
   );
 }
 
@@ -213,9 +320,61 @@ function ScanSheet({ open, onClose, onCode }: { open: boolean; onClose: () => vo
   );
 }
 
-function ProductDetail({ product, onChange }: { product: Product; onChange: (fn: (p: Product) => Product) => void }) {
-  const [adding, setAdding] = useState(product.prices.length === 0);
-  const sorted = [...product.prices].sort((a, b) => a.price - b.price);
+function ProductDetail({
+  product,
+  signedIn,
+  isModerator,
+  onNeedAuth,
+  onDeleted,
+}: {
+  product: Product;
+  signedIn: boolean;
+  isModerator: boolean;
+  onNeedAuth: () => void;
+  onDeleted: () => void;
+}) {
+  const qc = useQueryClient();
+  const [adding, setAdding] = useState(false);
+  const [name, setName] = useState(product.name);
+  const sorted = [...product.prices].sort((a, b) => Number(a.price) - Number(b.price));
+  const refresh = () => qc.invalidateQueries({ queryKey: ["products"] });
+
+  const saveName = async () => {
+    if (name === product.name) return;
+    const { error } = await supabase.from("products").update({ name: name.trim() }).eq("barcode", product.barcode);
+    if (error) toast.error("Не удалось сохранить название");
+    else void refresh();
+  };
+
+  const setPhoto = async (f: File) => {
+    try {
+      const path = await upload(f, "products");
+      const { error } = await supabase.from("products").update({ photo_url: path }).eq("barcode", product.barcode);
+      if (error) throw error;
+      void refresh();
+    } catch {
+      toast.error("Не удалось загрузить фото");
+    }
+  };
+
+  const delProduct = useMutation({
+    mutationFn: async () => {
+      const { error } = await supabase.from("products").delete().eq("barcode", product.barcode);
+      if (error) throw error;
+    },
+    onSuccess: () => {
+      void refresh();
+      onDeleted();
+      toast.success("Товар удалён");
+    },
+    onError: () => toast.error("Удалять может только модератор"),
+  });
+
+  const delPrice = async (id: string) => {
+    const { error } = await supabase.from("prices").delete().eq("id", id);
+    if (error) toast.error("Удалять может только модератор");
+    else void refresh();
+  };
 
   return (
     <div className="space-y-5 p-4">
@@ -225,21 +384,29 @@ function ProductDetail({ product, onChange }: { product: Product; onChange: (fn:
 
       <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-4">
         <label className="flex size-24 shrink-0 cursor-pointer items-center justify-center overflow-hidden rounded-lg border-2 border-dashed bg-muted text-center text-xs text-muted-foreground">
-          {product.photoUrl ? <img src={product.photoUrl} alt="" className="size-full object-cover" /> : "＋ Фото товара"}
+          {product.photo_url ? <Photo path={product.photo_url} className="size-full object-cover" /> : "＋ Фото товара"}
           <input
             type="file"
             accept="image/*"
             capture="environment"
             className="hidden"
+            disabled={!signedIn}
             onChange={(e) => {
               const f = e.target.files?.[0];
-              if (f) onChange((p) => ({ ...p, photoUrl: URL.createObjectURL(f) }));
+              if (f) void setPhoto(f);
             }}
           />
         </label>
         <div className="min-w-0 space-y-1">
           <Label htmlFor="pname">Название</Label>
-          <Input id="pname" value={product.name} placeholder="Например, Молоко 2,5%" onChange={(e) => onChange((p) => ({ ...p, name: e.target.value }))} />
+          <Input
+            id="pname"
+            value={name}
+            disabled={!signedIn}
+            placeholder="Например, Молоко 2,5%"
+            onChange={(e) => setName(e.target.value)}
+            onBlur={() => void saveName()}
+          />
         </div>
       </div>
 
@@ -247,68 +414,103 @@ function ProductDetail({ product, onChange }: { product: Product; onChange: (fn:
         <div className="mb-2 flex items-center justify-between">
           <h3 className="font-bold">Цены по чекам</h3>
           {!adding && (
-            <Button variant="outline" size="sm" onClick={() => setAdding(true)}>
+            <Button variant="outline" size="sm" onClick={() => (signedIn ? setAdding(true) : onNeedAuth())}>
               + Добавить цену
             </Button>
           )}
         </div>
         {adding && (
           <AddPrice
+            barcode={product.barcode}
             onCancel={() => setAdding(false)}
-            onSave={(r) => {
-              onChange((p) => ({ ...p, prices: [r, ...p.prices] }));
+            onSaved={() => {
+              void refresh();
               setAdding(false);
             }}
           />
         )}
+        {sorted.length === 0 && !adding && <p className="text-sm text-muted-foreground">Пока нет ни одной цены.</p>}
         <ul className="mt-3 space-y-2">
           {sorted.map((r, i) => (
-            <li key={r.id} className="receipt grid grid-cols-[minmax(0,1fr)_auto] gap-3 rounded-md border bg-card p-3">
-              <div className="min-w-0">
-                <p className="truncate text-sm font-semibold">{r.address}</p>
-                <p className="font-mono text-xs text-muted-foreground">чек от {fmtDate(r.date)}</p>
-                {r.receiptUrl ? (
-                  <a href={r.receiptUrl} target="_blank" rel="noreferrer" className="text-xs text-primary underline">
-                    Смотреть чек
-                  </a>
-                ) : (
-                  <span className="text-xs text-muted-foreground">чек приложен</span>
-                )}
-              </div>
-              <div className="text-right">
-                <p className="font-mono text-lg font-semibold">{rub(r.price)}</p>
-                {i === 0 && sorted.length > 1 && (
-                  <span className="rounded bg-accent px-1.5 py-0.5 text-[10px] font-bold uppercase text-accent-foreground">дешевле всех</span>
-                )}
-              </div>
-            </li>
+            <PriceRow key={r.id} r={r} cheapest={i === 0 && sorted.length > 1} canDelete={isModerator} onDelete={() => void delPrice(r.id)} />
           ))}
         </ul>
       </section>
+
+      {isModerator && (
+        <Button
+          variant="destructive"
+          className="w-full"
+          disabled={delProduct.isPending}
+          onClick={() => {
+            if (confirm("Удалить товар и все его цены?")) delProduct.mutate();
+          }}
+        >
+          Удалить товар (модератор)
+        </Button>
+      )}
     </div>
   );
 }
 
-function AddPrice({ onSave, onCancel }: { onSave: (r: PriceRecord) => void; onCancel: () => void }) {
+function PriceRow({ r, cheapest, canDelete, onDelete }: { r: PriceRecord; cheapest: boolean; canDelete: boolean; onDelete: () => void }) {
+  const receipt = useSigned(r.receipt_url);
+  return (
+    <li className="grid grid-cols-[minmax(0,1fr)_auto] gap-3 rounded-md border bg-card p-3">
+      <div className="min-w-0">
+        <p className="truncate text-sm font-semibold">{r.address}</p>
+        <p className="font-mono text-xs text-muted-foreground">чек от {fmtDate(r.sold_on)}</p>
+        <div className="flex gap-3">
+          {receipt && (
+            <a href={receipt} target="_blank" rel="noreferrer" className="text-xs text-primary underline">
+              Смотреть чек
+            </a>
+          )}
+          {canDelete && (
+            <button onClick={onDelete} className="text-xs text-destructive underline">
+              Удалить
+            </button>
+          )}
+        </div>
+      </div>
+      <div className="text-right">
+        <p className="font-mono text-lg font-semibold">{rub(Number(r.price))}</p>
+        {cheapest && (
+          <span className="rounded bg-accent px-1.5 py-0.5 text-[10px] font-bold uppercase text-accent-foreground">дешевле всех</span>
+        )}
+      </div>
+    </li>
+  );
+}
+
+function AddPrice({ barcode, onSaved, onCancel }: { barcode: string; onSaved: () => void; onCancel: () => void }) {
   const [price, setPrice] = useState("");
   const [address, setAddress] = useState("");
   const [date, setDate] = useState("");
   const [receipt, setReceipt] = useState<File | null>(null);
-  const valid = Number(price.replace(",", ".")) > 0 && address.trim() && date && receipt;
+  const [saving, setSaving] = useState(false);
+  const num = Number(price.replace(",", "."));
+  const valid = num > 0 && address.trim() && date && receipt;
 
   return (
     <form
       className="space-y-3 rounded-lg border-2 border-primary/40 bg-card p-4"
-      onSubmit={(e) => {
+      onSubmit={async (e) => {
         e.preventDefault();
         if (!valid || !receipt) return;
-        onSave({
-          id: crypto.randomUUID(),
-          price: Number(price.replace(",", ".")),
-          address: address.trim(),
-          date,
-          receiptUrl: URL.createObjectURL(receipt),
-        });
+        setSaving(true);
+        try {
+          const path = await upload(receipt, "receipts");
+          const { error } = await supabase
+            .from("prices")
+            .insert({ product_barcode: barcode, price: num, address: address.trim(), sold_on: date, receipt_url: path });
+          if (error) throw error;
+          onSaved();
+        } catch {
+          toast.error("Не удалось сохранить цену");
+        } finally {
+          setSaving(false);
+        }
       }}
     >
       <div className="grid grid-cols-2 gap-3">
@@ -331,8 +533,8 @@ function AddPrice({ onSave, onCancel }: { onSave: (r: PriceRecord) => void; onCa
         <input type="file" accept="image/*,application/pdf" capture="environment" className="hidden" onChange={(e) => setReceipt(e.target.files?.[0] ?? null)} />
       </label>
       <div className="flex gap-2">
-        <Button type="submit" disabled={!valid} className="flex-1">
-          Сохранить цену
+        <Button type="submit" disabled={!valid || saving} className="flex-1">
+          {saving ? "Сохраняю…" : "Сохранить цену"}
         </Button>
         <Button type="button" variant="ghost" onClick={onCancel}>
           Отмена
