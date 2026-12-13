@@ -92,6 +92,27 @@
       "when": 1797115082038,
       "tag": "0012_make_barcode_immutable",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1797126278533,
+      "tag": "0013_catalog_quantity_and_password_security",
+      "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1797126300173,
+      "tag": "0014_granular_moderator_privileges",
+      "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "7",
+      "when": 1797126354185,
+      "tag": "0015_support_messages_and_approved_product_points",
+      "breakpoints": true
     }
   ]
 }

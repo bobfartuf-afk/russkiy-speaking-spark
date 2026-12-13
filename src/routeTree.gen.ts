@@ -12,6 +12,7 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AdminRouteImport } from './routes/admin'
 import { Route as VerifyRouteImport } from './routes/verify'
+import { Route as ApiPublicJobsApplyPasswordChangesRouteImport } from './routes/api/public/jobs/apply-password-changes'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -28,35 +29,51 @@ const VerifyRoute = VerifyRouteImport.update({
   path: '/verify',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiPublicJobsApplyPasswordChangesRoute =
+  ApiPublicJobsApplyPasswordChangesRouteImport.update({
+    id: '/api/public/jobs/apply-password-changes',
+    path: '/api/public/jobs/apply-password-changes',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/admin': typeof AdminRoute
   '/verify': typeof VerifyRoute
+  '/api/public/jobs/apply-password-changes': typeof ApiPublicJobsApplyPasswordChangesRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/admin': typeof AdminRoute
   '/verify': typeof VerifyRoute
+  '/api/public/jobs/apply-password-changes': typeof ApiPublicJobsApplyPasswordChangesRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/admin': typeof AdminRoute
   '/verify': typeof VerifyRoute
+  '/api/public/jobs/apply-password-changes': typeof ApiPublicJobsApplyPasswordChangesRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/admin' | '/verify'
+  fullPaths:
+    '/' | '/admin' | '/verify' | '/api/public/jobs/apply-password-changes'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/admin' | '/verify'
-  id: '__root__' | '/' | '/admin' | '/verify'
+  to: '/' | '/admin' | '/verify' | '/api/public/jobs/apply-password-changes'
+  id:
+    | '__root__'
+    | '/'
+    | '/admin'
+    | '/verify'
+    | '/api/public/jobs/apply-password-changes'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AdminRoute: typeof AdminRoute
   VerifyRoute: typeof VerifyRoute
+  ApiPublicJobsApplyPasswordChangesRoute: typeof ApiPublicJobsApplyPasswordChangesRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -82,6 +99,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof VerifyRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/jobs/apply-password-changes': {
+      id: '/api/public/jobs/apply-password-changes'
+      path: '/api/public/jobs/apply-password-changes'
+      fullPath: '/api/public/jobs/apply-password-changes'
+      preLoaderRoute: typeof ApiPublicJobsApplyPasswordChangesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -89,6 +113,8 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AdminRoute: AdminRoute,
   VerifyRoute: VerifyRoute,
+  ApiPublicJobsApplyPasswordChangesRoute:
+    ApiPublicJobsApplyPasswordChangesRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
