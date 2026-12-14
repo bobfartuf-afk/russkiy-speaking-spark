@@ -3,6 +3,10 @@ import {
   DEFAULT_PRODUCT_DAILY_LIMIT,
   canAddProductWithinLimit,
   isProductFieldLocked,
+  isQuantityComplete,
+  MAX_SUPPORT_MESSAGE_LENGTH,
+  MAX_SUPPORT_MESSAGES,
+  POINTS_PER_APPROVED_PRODUCT,
   normalizeReceiptLink,
   resolveDailyProductLimit,
 } from "@/lib/catalog-rules";
@@ -25,6 +29,20 @@ describe("правила каталога", () => {
     expect(isProductFieldLocked(locks, "photo_url")).toBe(true);
     expect(isProductFieldLocked(locks, "name")).toBe(false);
     expect(isProductFieldLocked(locks, "category_id")).toBe(false);
+  });
+
+  it("требует вес, литраж или мощность с известной единицей", () => {
+    expect(isQuantityComplete(500, "г")).toBe(true);
+    expect(isQuantityComplete(120, "Вт")).toBe(true);
+    expect(isQuantityComplete(0, "г")).toBe(false);
+    expect(isQuantityComplete(null, "г")).toBe(false);
+    expect(isQuantityComplete(1, "штуки")).toBe(false);
+  });
+
+  it("начисляет 15 баллов за одобренный товар и ограничивает обращения", () => {
+    expect(POINTS_PER_APPROVED_PRODUCT).toBe(15);
+    expect(MAX_SUPPORT_MESSAGE_LENGTH).toBe(300);
+    expect(MAX_SUPPORT_MESSAGES).toBe(3);
   });
 
   it("принимает прямую HTTPS-ссылку на чек и отклоняет небезопасную", () => {

@@ -8,7 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { supabase } from "@/integrations/supabase/client";
-import { createCaptchaChallenge, registerAccount } from "@/lib/auth.functions";
+import { createCaptchaChallenge, registerAccount, signInWithRoot } from "@/lib/auth.functions";
 
 type Shape = "circle" | "triangle" | "square" | "star";
 
@@ -54,15 +54,28 @@ export function AuthSheet({ open, onClose }: { open: boolean; onClose: () => voi
   const signIn = async (event: React.FormEvent) => {
     event.preventDefault();
     setBusy(true);
-    const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
-    setBusy(false);
-    if (error) {
-      if (error.code === "email_not_confirmed") {
+    let failed = false;
+    if (email.trim().toLowerCase() === "root") {
+      try {
+        const session = await signInWithRoot({ data: { login: "root", password } });
+        const { error } = await supabase.auth.setSession({ access_token: session.accessToken, refresh_token: session.refreshToken });
+        failed = !!error;
+      } catch {
+        failed = true;
+      }
+    } else {
+      const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
+      if (error?.code === "email_not_confirmed") {
+        setBusy(false);
         toast.info("Сначала подтвердите почту кодом из письма");
         await openVerification();
-      } else {
-        toast.error("Неверная почта или пароль");
+        return;
       }
+      failed = !!error;
+    }
+    setBusy(false);
+    if (failed) {
+      toast.error("Неверная почта, логин или пароль");
       return;
     }
     await queryClient.invalidateQueries();
@@ -103,7 +116,7 @@ export function AuthSheet({ open, onClose }: { open: boolean; onClose: () => voi
         <SheetHeader><SheetTitle>{mode === "signin" ? "Вход в Ценник" : "Регистрация"}</SheetTitle></SheetHeader>
         {mode === "signin" ? (
           <form onSubmit={(event) => void signIn(event)} className="space-y-4 p-4">
-            <div className="space-y-1"><Label htmlFor="signin-email">Почта</Label><Input id="signin-email" type="email" autoComplete="email" required value={email} onChange={(event) => setEmail(event.target.value)} /></div>
+            <div className="space-y-1"><Label htmlFor="signin-email">Почта или логин</Label><Input id="signin-email" autoComplete="username" required value={email} onChange={(event) => setEmail(event.target.value)} placeholder="name@example.com или root" /></div>
             <div className="space-y-1"><Label htmlFor="signin-password">Пароль</Label><Input id="signin-password" type="password" autoComplete="current-password" required value={password} onChange={(event) => setPassword(event.target.value)} /></div>
             <Button className="w-full" disabled={busy}>{busy ? "Входим…" : "Войти"}</Button>
             <Button type="button" variant="ghost" className="w-full" onClick={() => setMode("register")}>Создать учётную запись</Button>

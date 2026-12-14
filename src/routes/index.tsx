@@ -3,9 +3,11 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChevronDown, ChevronRight, Folder, FolderOpen, Home, ListTree, Shield, Tag } from "lucide-react";
+import { ChevronDown, ChevronRight, Folder, FolderOpen, Home, ListTree, Settings, Shield, Tag } from "lucide-react";
 import { toast } from "sonner";
+import { AccountSettings } from "@/components/account/AccountSettings";
 import { AuthSheet } from "@/components/auth/AuthSheet";
+import { NewProductForm } from "@/components/catalog/NewProductForm";
 import { ProductDetail } from "@/components/catalog/ProductDetail";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -14,6 +16,7 @@ import { Toaster } from "@/components/ui/sonner";
 import { useSession } from "@/hooks/use-session";
 import { supabase } from "@/integrations/supabase/client";
 import { PRODUCT_SELECT, Photo, categoryPath, rub, type Category, type Product } from "@/lib/catalog";
+import { PRODUCT_EDITABLE_FIELDS, type ProductEditableField } from "@/lib/privileges";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -33,10 +36,11 @@ function Index() {
   const queryClient = useQueryClient();
   const sessionQuery = useSession();
   const session = sessionQuery.data;
-  const [activeTab, setActiveTab] = useState<"home" | "catalog">("home");
+  const [activeTab, setActiveTab] = useState<"home" | "catalog" | "settings">("home");
   const [query, setQuery] = useState("");
   const [openCode, setOpenCode] = useState<string | null>(null);
   const [scanOpen, setScanOpen] = useState(false);
+  const [newProductBarcode, setNewProductBarcode] = useState<string | null>(null);
   const [authOpen, setAuthOpen] = useState(false);
   const signedIn = !!session?.isMember;
 
@@ -64,16 +68,9 @@ function Index() {
 
   const onScanned = useCallback(async (code: string) => {
     setScanOpen(false);
-    if (!products.some((product) => product.barcode === code)) {
-      const { error } = await supabase.from("products").insert({ barcode: code });
-      if (error && error.code !== "23505") {
-        toast.error("Не удалось добавить товар. Возможно, достигнут дневной лимит или действует мут.");
-        return;
-      }
-      await queryClient.invalidateQueries({ queryKey: ["products"] });
-    }
-    setOpenCode(code);
-  }, [products, queryClient]);
+    if (products.some((product) => product.barcode === code)) setOpenCode(code);
+    else setNewProductBarcode(code);
+  }, [products]);
 
   const list = products.filter((product) => product.name.toLowerCase().includes(query.toLowerCase()) || product.barcode.includes(query));
   const productsByCategory = useMemo(() => {
@@ -90,9 +87,9 @@ function Index() {
       <Toaster />
       <header className="mb-6 grid grid-cols-[minmax(0,1fr)_auto] items-start gap-3">
         <div className="min-w-0">
-          <p className="font-mono text-xs uppercase tracking-widest text-muted-foreground">{activeTab === "home" ? "лента цен" : "дерево категорий"}</p>
+          <p className="font-mono text-xs uppercase tracking-widest text-muted-foreground">{activeTab === "home" ? "лента цен" : activeTab === "catalog" ? "дерево категорий" : "баллы и обращения"}</p>
           <h1 className="text-4xl font-extrabold tracking-tight">Ценник</h1>
-          <p className="mt-1 text-sm text-muted-foreground">{activeTab === "home" ? "Каждая цена подтверждена чеком и адресом." : "Общее дерево категорий управляется администратором."}</p>
+          <p className="mt-1 text-sm text-muted-foreground">{activeTab === "home" ? "Каждая цена подтверждена чеком и адресом." : activeTab === "catalog" ? "Общее дерево категорий и раздел электроники." : "15 баллов за одобренный товар и связь с администрацией."}</p>
         </div>
         {session?.user ? (
           <div className="flex flex-col items-end gap-1 text-right">
@@ -114,7 +111,8 @@ function Index() {
       {productsQuery.isLoading && signedIn && <p className="py-10 text-center text-muted-foreground">Загрузка…</p>}
       {productsQuery.error && <p className="rounded-lg border border-destructive p-4 text-center text-sm text-destructive">Не удалось загрузить каталог. Обновите страницу.</p>}
 
-      {signedIn && (activeTab === "home" ? (
+      {signedIn && activeTab === "settings" && <AccountSettings />}
+      {signedIn && activeTab !== "settings" && (activeTab === "home" ? (
         <ul className="space-y-3">
           {list.map((product) => {
             const min = product.prices.length ? Math.min(...product.prices.map((record) => Number(record.price))) : null;
@@ -127,11 +125,12 @@ function Index() {
       <div className="pointer-events-none fixed inset-x-0 bottom-16 z-20 flex justify-center bg-gradient-to-t from-background via-background/90 to-transparent px-4 pb-3 pt-4">
         <Button size="lg" className="pointer-events-auto h-12 w-full max-w-md text-base font-bold shadow-md" disabled={!!session?.user && !signedIn} onClick={() => { if (!session?.user) setAuthOpen(true); else if (!session.canEdit) toast.error("Добавление временно запрещено"); else setScanOpen(true); }}><Barcode small invert /> Сканировать штрихкод</Button>
       </div>
-      <nav aria-label="Основная навигация" className="fixed inset-x-0 bottom-0 z-30 border-t bg-card/95 backdrop-blur supports-[backdrop-filter]:bg-card/80"><div className="mx-auto grid h-16 max-w-2xl grid-cols-2"><button type="button" onClick={() => setActiveTab("home")} className={`flex flex-col items-center justify-center gap-1 text-xs font-medium ${activeTab === "home" ? "text-primary" : "text-muted-foreground hover:text-foreground"}`}><Home className="size-5" /><span>Главная</span></button><button type="button" onClick={() => setActiveTab("catalog")} className={`flex flex-col items-center justify-center gap-1 text-xs font-medium ${activeTab === "catalog" ? "text-primary" : "text-muted-foreground hover:text-foreground"}`}><ListTree className="size-5" /><span>Каталог</span></button></div></nav>
+      <nav aria-label="Основная навигация" className="fixed inset-x-0 bottom-0 z-30 border-t bg-card/95 backdrop-blur supports-[backdrop-filter]:bg-card/80"><div className="mx-auto grid h-16 max-w-2xl grid-cols-3"><button type="button" onClick={() => setActiveTab("home")} className={`flex flex-col items-center justify-center gap-1 text-xs font-medium ${activeTab === "home" ? "text-primary" : "text-muted-foreground hover:text-foreground"}`}><Home className="size-5" /><span>Главная</span></button><button type="button" onClick={() => setActiveTab("catalog")} className={`flex flex-col items-center justify-center gap-1 text-xs font-medium ${activeTab === "catalog" ? "text-primary" : "text-muted-foreground hover:text-foreground"}`}><ListTree className="size-5" /><span>Каталог</span></button><button type="button" onClick={() => setActiveTab("settings")} className={`flex flex-col items-center justify-center gap-1 text-xs font-medium ${activeTab === "settings" ? "text-primary" : "text-muted-foreground hover:text-foreground"}`}><Settings className="size-5" /><span>Настройки</span></button></div></nav>
 
       <ScanSheet open={scanOpen} onClose={() => setScanOpen(false)} onCode={(code) => void onScanned(code)} />
       <AuthSheet open={authOpen} onClose={() => setAuthOpen(false)} />
-      <Sheet open={!!open} onOpenChange={(value) => !value && setOpenCode(null)}><SheetContent side="bottom" className="max-h-[92vh] overflow-y-auto rounded-t-2xl"><SheetHeader><SheetTitle>Товар</SheetTitle></SheetHeader>{open && <ProductDetail key={open.barcode} product={open} categories={categories} canEdit={!!session?.canEdit} isStaff={!!session?.isModerator} canDelete={!!session?.isAdmin} onNeedAuth={() => session?.user ? toast.error("Изменения сейчас запрещены") : setAuthOpen(true)} onDeleted={() => setOpenCode(null)} />}</SheetContent></Sheet>
+      <Sheet open={newProductBarcode !== null} onOpenChange={(value) => !value && setNewProductBarcode(null)}><SheetContent side="bottom" className="max-h-[94vh] overflow-y-auto rounded-t-2xl"><SheetHeader><SheetTitle>Добавление товара</SheetTitle></SheetHeader>{newProductBarcode !== null && <NewProductForm initialBarcode={newProductBarcode} categories={categories} existingProducts={products} onExisting={(code) => { setNewProductBarcode(null); setOpenCode(code); }} onCancel={() => setNewProductBarcode(null)} onSaved={async () => { const code = newProductBarcode; await queryClient.invalidateQueries({ queryKey: ["products"] }); await queryClient.invalidateQueries({ queryKey: ["my-approved-products"] }); setNewProductBarcode(null); if (code) setOpenCode(code); }} />}</SheetContent></Sheet>
+      <Sheet open={!!open} onOpenChange={(value) => !value && setOpenCode(null)}><SheetContent side="bottom" className="max-h-[92vh] overflow-y-auto rounded-t-2xl"><SheetHeader><SheetTitle>Товар</SheetTitle></SheetHeader>{open && <ProductDetail key={open.barcode} product={open} categories={categories} canEdit={!!session?.canEdit} isStaff={!!session?.isModerator} canDelete={!!session?.isAdmin || !!session?.privileges?.delete_products} canDeletePrices={!!session?.isAdmin || !!session?.privileges?.delete_prices} canLock={!!session?.isAdmin || !!session?.privileges?.lock_product_fields} editableFields={session?.isAdmin ? [...PRODUCT_EDITABLE_FIELDS] : session?.isModerator ? session.privileges?.edit_products ? session.privileges.editable_fields as ProductEditableField[] : [] : [...PRODUCT_EDITABLE_FIELDS]} allCategories={!!session?.isAdmin || !session?.isModerator || !!session.privileges?.all_categories} editableCategoryIds={session?.categoryPrivileges ?? []} onNeedAuth={() => session?.user ? toast.error("Изменения сейчас запрещены") : setAuthOpen(true)} onDeleted={() => setOpenCode(null)} />}</SheetContent></Sheet>
     </div>
   );
 }

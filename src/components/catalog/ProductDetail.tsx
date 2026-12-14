@@ -17,12 +17,15 @@ import {
   type PriceRecord,
   type Product,
 } from "@/lib/catalog";
-import { isProductFieldLocked, normalizeReceiptLink, type LockableProductField } from "@/lib/catalog-rules";
+import { isProductFieldLocked, isQuantityComplete, normalizeReceiptLink, type LockableProductField } from "@/lib/catalog-rules";
+import { categoryAllowedByPrivileges, PRODUCT_EDITABLE_FIELDS, type ProductEditableField } from "@/lib/privileges";
 
 type ProductPayload = {
   name?: string;
   photo_url?: string | null;
   category_id?: string | null;
+  quantity_value?: number;
+  quantity_unit?: string;
 };
 
 export function ProductDetail({
@@ -31,6 +34,11 @@ export function ProductDetail({
   canEdit,
   isStaff,
   canDelete,
+  canDeletePrices = canDelete,
+  canLock = isStaff,
+  editableFields = [...PRODUCT_EDITABLE_FIELDS],
+  allCategories = true,
+  editableCategoryIds = [],
   onNeedAuth,
   onDeleted,
 }: {
@@ -39,6 +47,11 @@ export function ProductDetail({
   canEdit: boolean;
   isStaff: boolean;
   canDelete: boolean;
+  canDeletePrices?: boolean;
+  canLock?: boolean;
+  editableFields?: ProductEditableField[];
+  allCategories?: boolean;
+  editableCategoryIds?: string[];
   onNeedAuth: () => void;
   onDeleted: () => void;
 }) {
@@ -46,6 +59,8 @@ export function ProductDetail({
   const [adding, setAdding] = useState(false);
   const [name, setName] = useState(product.name);
   const [categoryId, setCategoryId] = useState(product.category_id ?? "");
+  const [quantityValue, setQuantityValue] = useState(product.quantity_value?.toString() ?? "");
+  const [quantityUnit, setQuantityUnit] = useState(product.quantity_unit ?? "г");
   const [photo, setPhoto] = useState<File | null>(null);
   const [saving, setSaving] = useState(false);
   const sorted = [...product.prices].sort((a, b) => Number(a.price) - Number(b.price));
@@ -57,18 +72,27 @@ export function ProductDetail({
       toast.error("Название не может быть пустым");
       return;
     }
+    const numericQuantity = Number(quantityValue.replace(",", "."));
+    if (!isQuantityComplete(numericQuantity, quantityUnit)) {
+      toast.error("Укажите вес, литраж или мощность и единицу измерения");
+      return;
+    }
     setSaving(true);
     try {
       const payload: ProductPayload = {};
-      if (name.trim() !== product.name && (isStaff || !isProductFieldLocked(product.locked_fields, "name"))) {
+      if (name.trim() !== product.name && !fieldDisabled("name")) {
         payload.name = name.trim();
       }
       const nextCategory = categoryId || null;
-      if (nextCategory !== product.category_id && (isStaff || !isProductFieldLocked(product.locked_fields, "category_id"))) {
+      if (nextCategory !== product.category_id && !fieldDisabled("category_id")) {
         payload.category_id = nextCategory;
       }
-      if (photo && (isStaff || !isProductFieldLocked(product.locked_fields, "photo_url"))) {
+      if (photo && !fieldDisabled("photo_url")) {
         payload.photo_url = await upload(photo, "products");
+      }
+      if ((numericQuantity !== product.quantity_value || quantityUnit !== product.quantity_unit) && !fieldDisabled("quantity")) {
+        payload.quantity_value = numericQuantity;
+        payload.quantity_unit = quantityUnit;
       }
       if (!Object.keys(payload).length) {
         toast.info("Нет изменений для сохранения");
@@ -134,14 +158,23 @@ export function ProductDetail({
     else await refresh();
   };
 
+  const currentCategoryAllowed = !isStaff || categoryAllowedByPrivileges(
+    product.category_id,
+    categories,
+    { all_categories: allCategories },
+    editableCategoryIds,
+  );
   const fieldDisabled = (field: LockableProductField) =>
-    !canEdit || (!isStaff && isProductFieldLocked(product.locked_fields, field));
+    !canEdit || (isStaff
+      ? !currentCategoryAllowed || !editableFields.includes(field)
+      : isProductFieldLocked(product.locked_fields, field));
 
   return (
     <div className="space-y-5 p-4">
       <div>
         <p className="font-mono text-sm text-muted-foreground">{product.barcode}</p>
         <h2 className="text-xl font-extrabold">Карточка товара</h2>
+        {product.approval_status !== "approved" && <p className="mt-1 text-xs font-semibold text-muted-foreground">{product.approval_status === "pending" ? "Ожидает одобрения; 15 баллов будут начислены после проверки" : "Добавление отклонено"}</p>}
       </div>
 
       <div className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-4">
@@ -178,6 +211,7 @@ export function ProductDetail({
             >
               <option value="">Без категории</option>
               {[...categories]
+                .filter((category) => !isStaff || categoryAllowedByPrivileges(category.id, categories, { all_categories: allCategories }, editableCategoryIds))
                 .sort((a, b) => categoryPath(a.id, categories).localeCompare(categoryPath(b.id, categories), "ru"))
                 .map((category) => (
                   <option key={category.id} value={category.id}>{categoryPath(category.id, categories)}</option>
@@ -187,7 +221,12 @@ export function ProductDetail({
         </div>
       </div>
 
-      {isStaff && (
+      <div className="grid grid-cols-[minmax(0,1fr)_110px] gap-3">
+        <div className="space-y-1"><Label htmlFor={`quantity-${product.barcode}`}>Вес, литраж или мощность *</Label><Input id={`quantity-${product.barcode}`} inputMode="decimal" value={quantityValue} disabled={fieldDisabled("quantity")} onChange={(event) => setQuantityValue(event.target.value)} /></div>
+        <div className="space-y-1"><Label htmlFor={`unit-${product.barcode}`}>Единица *</Label><select id={`unit-${product.barcode}`} disabled={fieldDisabled("quantity")} value={quantityUnit} onChange={(event) => setQuantityUnit(event.target.value)} className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm">{["г", "кг", "мл", "л", "Вт", "кВт"].map((unit) => <option key={unit}>{unit}</option>)}</select></div>
+      </div>
+
+      {canLock && (
         <section className="space-y-2 rounded-lg border bg-muted/30 p-3">
           <p className="flex items-center gap-2 text-sm font-semibold"><Pin className="size-4 text-primary" /> Закрепить данные</p>
           <p className="text-xs text-muted-foreground">Галочка запрещает обычным пользователям менять выбранное поле.</p>
@@ -196,6 +235,7 @@ export function ProductDetail({
               ["name", "Название"],
               ["photo_url", "Фотография"],
               ["category_id", "Категория"],
+              ["quantity", "Вес / литраж / мощность"],
             ] as const).map(([field, label]) => (
               <label key={field} className="flex items-center gap-2">
                 <input type="checkbox" checked={isProductFieldLocked(product.locked_fields, field)} onChange={() => void toggleLock(field)} />
@@ -223,7 +263,7 @@ export function ProductDetail({
         {sorted.length === 0 && !adding && <p className="text-sm text-muted-foreground">Пока нет ни одной цены.</p>}
         <ul className="mt-3 space-y-2">
           {sorted.map((record, index) => (
-            <PriceRow key={record.id} record={record} cheapest={index === 0 && sorted.length > 1} canDelete={canDelete} onDelete={() => void deletePrice(record.id)} />
+            <PriceRow key={record.id} record={record} cheapest={index === 0 && sorted.length > 1} canDelete={canDeletePrices} onDelete={() => void deletePrice(record.id)} />
           ))}
         </ul>
       </section>

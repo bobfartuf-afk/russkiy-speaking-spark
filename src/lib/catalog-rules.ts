@@ -1,6 +1,13 @@
 export const DEFAULT_PRODUCT_DAILY_LIMIT = 20;
+export const POINTS_PER_APPROVED_PRODUCT = 15;
+export const MAX_SUPPORT_MESSAGE_LENGTH = 300;
+export const MAX_SUPPORT_MESSAGES = 3;
 
-export type LockableProductField = "name" | "photo_url" | "category_id";
+export type LockableProductField = "name" | "photo_url" | "category_id" | "quantity";
+
+export function isQuantityComplete(value: number | null, unit: string | null): boolean {
+  return value !== null && value > 0 && !!unit && ["г", "кг", "мл", "л", "Вт", "кВт"].includes(unit);
+}
 
 export function isProductFieldLocked(
   lockedFields: string[],

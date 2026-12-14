@@ -128,3 +128,33 @@ export const registerAccount = createServerFn({ method: "POST" })
     }
     return { ok: true, email };
   });
+
+export const signInWithRoot = createServerFn({ method: "POST" })
+  .inputValidator((input) => z.object({ login: z.literal("root"), password: z.string().min(1).max(72) }).parse(input))
+  .handler(async ({ data }) => {
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { data: profile } = await supabaseAdmin.from("profiles").select("user_id").ilike("nickname", "root").maybeSingle();
+    if (!profile) throw new Error("Неверный логин или пароль");
+    const { data: adminRole } = await supabaseAdmin.from("user_roles").select("role").eq("user_id", profile.user_id).eq("role", "admin").maybeSingle();
+    if (!adminRole) throw new Error("Неверный логин или пароль");
+    const { data: account } = await supabaseAdmin.auth.admin.getUserById(profile.user_id);
+    const email = account.user?.email;
+    if (!email) throw new Error("Неверный логин или пароль");
+
+    const url = process.env["SUPABASE_URL"];
+    const key = process.env["SUPABASE_PUBLISHABLE_KEY"];
+    if (!url || !key) throw new Error("Вход временно недоступен");
+    const { createClient } = await import("@supabase/supabase-js");
+    const client = createClient(url, key, {
+      auth: { persistSession: false, autoRefreshToken: false },
+      global: { fetch: (input, init) => {
+        const headers = new Headers(init?.headers);
+        if (key.startsWith("sb_") && headers.get("Authorization") === `Bearer ${key}`) headers.delete("Authorization");
+        headers.set("apikey", key);
+        return fetch(input, { ...init, headers });
+      } },
+    });
+    const { data: signIn, error } = await client.auth.signInWithPassword({ email, password: data.password });
+    if (error || !signIn.session) throw new Error("Неверный логин или пароль");
+    return { accessToken: signIn.session.access_token, refreshToken: signIn.session.refresh_token };
+  });

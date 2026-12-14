@@ -15,6 +15,11 @@ export type Product = {
   name: string;
   photo_url: string | null;
   category_id: string | null;
+  quantity_value: number | null;
+  quantity_unit: string | null;
+  approval_status: "pending" | "approved" | "rejected";
+  approved_by: string | null;
+  approved_at: string | null;
   locked_fields: string[];
   created_by: string;
   created_at: string;
@@ -30,7 +35,7 @@ export type Category = {
 };
 
 export const PRODUCT_SELECT =
-  "barcode, name, photo_url, category_id, locked_fields, created_by, created_at, updated_at, prices(id, price, address, sold_on, receipt_url)";
+  "barcode, name, photo_url, category_id, quantity_value, quantity_unit, approval_status, approved_by, approved_at, locked_fields, created_by, created_at, updated_at, prices(id, price, address, sold_on, receipt_url)";
 
 export const rub = (value: number) =>
   value.toLocaleString("ru-RU", { style: "currency", currency: "RUB" });
