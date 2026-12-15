@@ -31,7 +31,9 @@ use the editor.
 
 ## Data
 - Catalog lives in Lovable Cloud tables `products` (barcode PK), `prices` and `categories`; readable only by approved, unblocked members (`is_member()`). New users land in `access_requests` until staff approves. The barcode is immutable; only the admin can delete a product or price.
-- The owner has both `admin` and `moderator` roles. There is only one admin: only the admin manages categories, roles, blocks, mutes and limits. Moderators review `product_submissions` and pin individual product fields through `locked_fields`; ordinary users' edits enter that queue instead of updating products directly.
+- The owner has both `admin` and `moderator` roles and the `root` login alias. There is only one admin: only the admin manages roles, blocks, mutes, limits and per-moderator privileges. `user_privileges` and `user_category_privileges` constrain moderator actions, fields and category subtrees; ordinary users' edits enter `product_submissions`.
+- New products require all receipt fields plus quantity and enter `pending` status for ordinary users; approval grants the creator 15 points, computed from approved products. `support_messages` enforces at most 3 active messages of 300 characters per user; staff mark read before deletion.
 - The default daily product limit is 20 in `app_settings`; `user_controls` can override it per user. Staff are unlimited. Muted users can read but cannot write; blocked users lose catalog access.
+- Admin password changes are encrypted pending records, confirmed by a six-digit owner-notification email, and applied by the authenticated hourly server-route schedule after the configured delay (default 3 days).
 - Photos/receipts go to the private `photos` bucket (public buckets are blocked by workspace policy); DB stores storage paths or HTTPS receipt links, and the UI creates signed URLs for storage paths.
 - Registration uses server-verified visual CAPTCHA plus Cloud Auth email/password and six-digit signup OTP. Custom auth email templates require a verified sender domain.
