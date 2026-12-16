@@ -1,5 +1,9 @@
 import { createServerFn } from "@tanstack/react-start";
+import { getRequest } from "@tanstack/react-start/server";
 import { z } from "zod";
+import { accountCreationErrorMessage } from "./auth-errors";
+import { generateCaptchaRadii, generateCaptchaRotations } from "./captcha-shape";
+import { DEFAULT_CAPTCHA_TTL_MINUTES } from "./pow";
 
 const nicknameSchema = z
   .string()
@@ -8,66 +12,67 @@ const nicknameSchema = z
   .max(24, "Ник должен быть не длиннее 24 символов")
   .regex(/^[a-zA-Z0-9а-яА-ЯёЁ_-]+$/, "В нике допустимы буквы, цифры, дефис и подчёркивание");
 
+const powSchema = z.object({
+  salt: z.string().regex(/^[0-9a-f]{32}$/, "Проверка безопасности устарела. Нажмите кнопку ещё раз."),
+  nonce: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
+});
+
 const registrationSchema = z
   .object({
     nickname: nicknameSchema,
     email: z.string().trim().email("Введите корректную почту").max(255),
-    password: z.string().min(8, "Пароль должен быть не короче 8 символов").max(72),
+    password: z.string().min(8, "Пароль должен быть не короче 8 символов").max(72, "Пароль должен быть не длиннее 72 символов"),
     passwordAgain: z.string(),
     challengeId: z.string().uuid(),
     answerId: z.string().uuid(),
+    pow: powSchema,
   })
   .refine((value) => value.password === value.passwordAgain, {
     message: "Пароли не совпадают",
     path: ["passwordAgain"],
   });
 
-type CaptchaShape = "circle" | "triangle" | "square" | "star";
-type CaptchaOption = { id: string; shape: CaptchaShape; rotation: number };
+function randomBelow(max: number): number {
+  const values = new Uint32Array(1);
+  crypto.getRandomValues(values);
+  return (values[0] ?? 0) % max;
+}
+
+function verificationRedirect(): string | undefined {
+  const origin = getRequest().headers.get("origin");
+  return origin && /^https?:\/\//.test(origin) ? `${origin}/verify` : undefined;
+}
+
+export const getPowChallenge = createServerFn({ method: "POST" }).handler(async () => {
+  const { issuePowChallenge } = await import("./pow.server");
+  return issuePowChallenge();
+});
 
 export const createCaptchaChallenge = createServerFn({ method: "POST" }).handler(async () => {
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-  const shapes: CaptchaShape[] = ["circle", "triangle", "square", "star"];
-  const rotations = [0, 90, 180, 270];
-  const random = (max: number) => {
-    const values = new Uint32Array(1);
-    crypto.getRandomValues(values);
-    return (values[0] ?? 0) % max;
-  };
-  const target = {
-    shape: shapes[random(shapes.length)] ?? "circle",
-    rotation: rotations[random(rotations.length)] ?? 0,
-  };
-  const correct: CaptchaOption = { id: crypto.randomUUID(), ...target };
-  const options: CaptchaOption[] = [correct];
-  const used = new Set([`${target.shape}:${target.rotation}`]);
-  while (options.length < 4) {
-    const shape = shapes[random(shapes.length)] ?? "square";
-    const rotation = rotations[random(rotations.length)] ?? 0;
-    const key = `${shape}:${rotation}`;
-    if (used.has(key)) continue;
-    used.add(key);
-    options.push({ id: crypto.randomUUID(), shape, rotation });
-  }
-  for (let i = options.length - 1; i > 0; i -= 1) {
-    const j = random(i + 1);
-    [options[i], options[j]] = [options[j]!, options[i]!];
-  }
+  const radii = generateCaptchaRadii(randomBelow);
+  const options = generateCaptchaRotations(randomBelow).map((rotation) => ({ id: crypto.randomUUID(), rotation }));
+  const correct = options[randomBelow(options.length)] ?? options[0];
+  if (!correct) throw new Error("Не удалось создать капчу");
 
+  const { data: settings } = await supabaseAdmin.from("app_settings").select("captcha_ttl_minutes").eq("id", true).maybeSingle();
+  const ttlMinutes = settings?.captcha_ttl_minutes ?? DEFAULT_CAPTCHA_TTL_MINUTES;
   await supabaseAdmin.from("captcha_challenges").delete().lt("expires_at", new Date().toISOString());
   const challengeId = crypto.randomUUID();
   const { error } = await supabaseAdmin.from("captcha_challenges").insert({
     id: challengeId,
     answer_id: correct.id,
-    expires_at: new Date(Date.now() + 10 * 60 * 1000).toISOString(),
+    expires_at: new Date(Date.now() + ttlMinutes * 60 * 1000).toISOString(),
   });
   if (error) throw new Error("Не удалось создать капчу");
-  return { id: challengeId, target, options };
+  return { id: challengeId, radii, target: { rotation: correct.rotation }, options };
 });
 
 export const registerAccount = createServerFn({ method: "POST" })
   .inputValidator((input) => registrationSchema.parse(input))
   .handler(async ({ data }) => {
+    const { consumePow } = await import("./pow.server");
+    await consumePow(data.pow);
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const email = data.email.toLowerCase();
     const { data: challenge } = await supabaseAdmin
@@ -89,7 +94,7 @@ export const registerAccount = createServerFn({ method: "POST" })
         .from("captcha_challenges")
         .update({ attempts: challenge.attempts + 1 })
         .eq("id", challenge.id);
-      throw new Error("Картинки не совпали. Выберите такую же фигуру, как в образце.");
+      throw new Error("Картинки не совпали. Выберите фигуру, повёрнутую так же, как образец.");
     }
 
     const { data: nicknameTaken } = await supabaseAdmin
@@ -97,7 +102,7 @@ export const registerAccount = createServerFn({ method: "POST" })
       .select("user_id")
       .ilike("nickname", data.nickname)
       .maybeSingle();
-    if (nicknameTaken) throw new Error("Этот ник уже занят");
+    if (nicknameTaken) throw new Error("Такой ник уже занят — придумайте другой");
 
     const { data: consumed } = await supabaseAdmin
       .from("captcha_challenges")
@@ -116,22 +121,37 @@ export const registerAccount = createServerFn({ method: "POST" })
     });
     if (createError) {
       await supabaseAdmin.from("captcha_challenges").update({ used_at: null }).eq("id", challenge.id);
-      if (createError.message.toLowerCase().includes("already")) {
-        throw new Error("Пользователь с такой почтой уже зарегистрирован");
-      }
-      throw new Error("Не удалось создать учётную запись. Попробуйте позже.");
+      console.error("registerAccount createUser failed", createError.code, createError.message);
+      throw new Error(accountCreationErrorMessage(createError));
     }
 
-    const { error: emailError } = await supabaseAdmin.auth.resend({ type: "signup", email });
+    const emailRedirectTo = verificationRedirect();
+    const { error: emailError } = await supabaseAdmin.auth.resend({
+      type: "signup",
+      email,
+      ...(emailRedirectTo ? { options: { emailRedirectTo } } : {}),
+    });
     if (emailError) {
-      throw new Error("Учётная запись создана, но письмо не отправлено. Нажмите «Отправить код снова».");
+      console.error("registerAccount resend failed", emailError.code, emailError.message);
+      throw new Error("Учётная запись создана, но письмо не отправлено. Войдите с этой почтой и нажмите «Отправить письмо снова».");
     }
     return { ok: true, email };
   });
 
-export const signInWithRoot = createServerFn({ method: "POST" })
-  .inputValidator((input) => z.object({ login: z.literal("root"), password: z.string().min(1).max(72) }).parse(input))
+/** Проверка перед входом по почте: сам вход выполняет браузер, чтобы сервис входа видел адрес посетителя. */
+export const passLoginCheck = createServerFn({ method: "POST" })
+  .inputValidator((input) => z.object({ pow: powSchema }).parse(input))
   .handler(async ({ data }) => {
+    const { consumePow } = await import("./pow.server");
+    await consumePow(data.pow);
+    return { ok: true };
+  });
+
+export const signInWithRoot = createServerFn({ method: "POST" })
+  .inputValidator((input) => z.object({ login: z.literal("root"), password: z.string().min(1).max(72), pow: powSchema }).parse(input))
+  .handler(async ({ data }) => {
+    const { consumePow } = await import("./pow.server");
+    await consumePow(data.pow);
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { data: profile } = await supabaseAdmin.from("profiles").select("user_id").ilike("nickname", "root").maybeSingle();
     if (!profile) throw new Error("Неверный логин или пароль");

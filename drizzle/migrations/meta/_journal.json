@@ -120,6 +120,13 @@
       "when": 1797296020919,
       "tag": "0016_index_approval_and_support_reviewers",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1797395748179,
+      "tag": "0017_pow_challenges_and_attack_settings",
+      "breakpoints": true
     }
   ]
 }

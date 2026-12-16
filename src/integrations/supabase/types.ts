@@ -35,31 +35,40 @@ export type Database = {
       }
       app_settings: {
         Row: {
+          captcha_ttl_minutes: number
           default_daily_product_limit: number | null
           email_address: string | null
           email_domain: string | null
           email_sender_name: string
           id: boolean
           password_change_delay_days: number
+          pow_difficulty_bits: number
+          pow_salt_ttl_seconds: number
           updated_at: string
         }
         ComputedFields: never
         Insert: {
+          captcha_ttl_minutes?: number
           default_daily_product_limit?: number | null
           email_address?: string | null
           email_domain?: string | null
           email_sender_name?: string
           id?: boolean
           password_change_delay_days?: number
+          pow_difficulty_bits?: number
+          pow_salt_ttl_seconds?: number
           updated_at?: string
         }
         Update: {
+          captcha_ttl_minutes?: number
           default_daily_product_limit?: number | null
           email_address?: string | null
           email_domain?: string | null
           email_sender_name?: string
           id?: boolean
           password_change_delay_days?: number
+          pow_difficulty_bits?: number
+          pow_salt_ttl_seconds?: number
           updated_at?: string
         }
         Relationships: []
@@ -181,6 +190,28 @@ export type Database = {
             referencedColumns: ["user_id"]
           },
         ]
+      }
+      pow_challenges: {
+        Row: {
+          created_at: string
+          difficulty_bits: number
+          expires_at: string
+          salt: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          difficulty_bits: number
+          expires_at: string
+          salt: string
+        }
+        Update: {
+          created_at?: string
+          difficulty_bits?: number
+          expires_at?: string
+          salt?: string
+        }
+        Relationships: []
       }
       prices: {
         Row: {

@@ -1,5 +1,5 @@
-import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { useState } from "react";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -12,9 +12,9 @@ export const Route = createFileRoute("/verify")({
   head: () => ({
     meta: [
       { title: "Подтверждение почты — Ценник" },
-      { name: "description", content: "Ввод шестизначного кода для подтверждения регистрации в Ценнике." },
+      { name: "description", content: "Подтверждение почты по письму для завершения регистрации в Ценнике." },
       { property: "og:title", content: "Подтверждение почты — Ценник" },
-      { property: "og:description", content: "Завершите регистрацию кодом из письма." },
+      { property: "og:description", content: "Завершите регистрацию по кнопке из письма." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
     ],
@@ -26,46 +26,45 @@ function VerifyPage() {
   const { email: initialEmail } = Route.useSearch();
   const navigate = useNavigate();
   const [email, setEmail] = useState(initialEmail);
-  const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
+  const [expired, setExpired] = useState(false);
 
-  const verify = async (event: React.FormEvent) => {
-    event.preventDefault();
-    if (!/^\d{6}$/.test(code)) {
-      toast.error("Введите ровно шесть цифр");
-      return;
-    }
-    setBusy(true);
-    const { error } = await supabase.auth.verifyOtp({ email: email.trim(), token: code, type: "signup" });
-    setBusy(false);
-    if (error) {
-      toast.error("Код не подошёл или устарел. Запросите новый.");
-      return;
-    }
-    toast.success("Почта подтверждена. Заявка на доступ отправлена модератору.");
-    await navigate({ to: "/" });
-  };
+  useEffect(() => {
+    if (window.location.hash.includes("error")) setExpired(true);
+    const finish = () => {
+      toast.success("Почта подтверждена. Заявка на доступ отправлена модератору.");
+      void navigate({ to: "/" });
+    };
+    void supabase.auth.getSession().then(({ data }) => { if (data.session) finish(); });
+    const { data: listener } = supabase.auth.onAuthStateChange((event, session) => {
+      if (event === "SIGNED_IN" && session) finish();
+    });
+    return () => listener.subscription.unsubscribe();
+  }, [navigate]);
 
   const resend = async () => {
     if (!email.trim()) {
       toast.error("Укажите почту");
       return;
     }
-    const { error } = await supabase.auth.resend({ type: "signup", email: email.trim() });
-    if (error) toast.error("Не удалось отправить код. Попробуйте позже.");
-    else toast.success("Новый код отправлен");
+    setBusy(true);
+    const { error } = await supabase.auth.resend({ type: "signup", email: email.trim(), options: { emailRedirectTo: `${window.location.origin}/verify` } });
+    setBusy(false);
+    if (error?.status === 429) toast.error("Письмо уже отправлено недавно. Подождите минуту и попробуйте снова.");
+    else if (error) toast.error("Не удалось отправить письмо. Проверьте адрес почты.");
+    else { setExpired(false); toast.success("Новое письмо отправлено"); }
   };
 
   return (
     <main className="mx-auto flex min-h-screen max-w-md items-center px-4 py-10">
       <Toaster />
-      <form onSubmit={(event) => void verify(event)} className="w-full space-y-5 rounded-xl border bg-card p-6 shadow-sm">
-        <div><p className="font-mono text-xs uppercase tracking-widest text-primary">Регистрация</p><h1 className="mt-1 text-2xl font-extrabold">Подтвердите почту</h1><p className="mt-2 text-sm text-muted-foreground">Введите код из шести цифр, который пришёл в письме.</p></div>
+      <div className="w-full space-y-5 rounded-xl border bg-card p-6 shadow-sm">
+        <div><p className="font-mono text-xs uppercase tracking-widest text-primary">Регистрация</p><h1 className="mt-1 text-2xl font-extrabold">Подтвердите почту</h1><p className="mt-2 text-sm text-muted-foreground">Мы отправили письмо. Откройте его и нажмите кнопку «Verify Email» — вводить код не нужно. Если письма нет, проверьте папку «Спам».</p></div>
+        {expired && <p role="alert" className="rounded-md bg-destructive/10 p-3 text-sm text-destructive">Ссылка из письма устарела или уже использована. Отправьте письмо снова.</p>}
         <div className="space-y-1"><Label htmlFor="verify-email">Почта</Label><Input id="verify-email" type="email" autoComplete="email" required value={email} onChange={(event) => setEmail(event.target.value)} /></div>
-        <div className="space-y-1"><Label htmlFor="page-code">Шестизначный код</Label><Input id="page-code" inputMode="numeric" autoComplete="one-time-code" maxLength={6} required value={code} onChange={(event) => setCode(event.target.value.replace(/\D/g, ""))} className="text-center font-mono text-2xl tracking-[0.5em]" placeholder="000000" /></div>
-        <Button className="w-full" disabled={busy || code.length !== 6}>{busy ? "Проверяем…" : "Подтвердить и войти"}</Button>
-        <Button type="button" variant="outline" className="w-full" onClick={() => void resend()}>Отправить код снова</Button>
-      </form>
+        <Button type="button" variant="outline" className="w-full" disabled={busy} onClick={() => void resend()}>{busy ? "Отправляем…" : "Отправить письмо снова"}</Button>
+        <Button asChild className="w-full"><Link to="/">Я подтвердил почту — на главную</Link></Button>
+      </div>
     </main>
   );
 }
