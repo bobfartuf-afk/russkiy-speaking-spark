@@ -2,12 +2,11 @@ export const CAPTCHA_POINTS = 8;
 
 type Random = (max: number) => number;
 
-/** Радиусы «помятой» фигуры: один длинный выступ и неровные бока, поэтому поворот виден сразу. */
-export function generateCaptchaRadii(random: Random): number[] {
-  const radii = Array.from({ length: CAPTCHA_POINTS }, () => 34 + random(20));
-  radii[0] = 100;
-  radii[1] = 62 + random(12);
-  return radii;
+export type CaptchaArrow = { bend: number; barb: number };
+
+/** Стрелка с хвостом, изогнутым только в одну сторону: направление поворота видно сразу. */
+export function generateCaptchaArrow(random: Random): CaptchaArrow {
+  return { bend: 22 + random(24), barb: 8 + random(12) };
 }
 
 /** Четыре поворота одной фигуры с шагом 90°, в случайном порядке. */
@@ -23,20 +22,28 @@ export function generateCaptchaRotations(random: Random): number[] {
   return rotations;
 }
 
-export function captchaPath(radii: number[]): string {
-  const points = radii.map((radius, index) => {
-    const angle = (index / radii.length) * Math.PI * 2 - Math.PI / 2;
-    const length = (radius / 100) * 46;
-    return { x: 50 + Math.cos(angle) * length, y: 50 + Math.sin(angle) * length };
-  });
-  const first = points[0];
-  const last = points[points.length - 1];
-  if (!first || !last) return "";
-  const fix = (value: number) => value.toFixed(1);
-  let path = `M${fix((last.x + first.x) / 2)} ${fix((last.y + first.y) / 2)}`;
-  points.forEach((point, index) => {
-    const next = points[(index + 1) % points.length] ?? first;
-    path += ` Q${fix(point.x)} ${fix(point.y)} ${fix((point.x + next.x) / 2)} ${fix((point.y + next.y) / 2)}`;
-  });
-  return `${path} Z`;
+/** Контур стрелки вверх. Изгиб хвоста не зеркалится, поэтому фигура не похожа на круг или квадрат. */
+export function captchaArrowPath(shape: CaptchaArrow): string {
+  const bend = shape.bend;
+  const barb = shape.barb;
+  const n = (value: number) => value.toFixed(1);
+  const tip = [50, 12];
+  const rightHead = [72 + barb * 0.35, 38];
+  const rightNeck = [58, 40];
+  const tailOuter = [50 + bend * 0.55, 88];
+  const tailInner = [50 + bend * 0.12, 74];
+  const leftNeck = [40, 46];
+  const leftHead = [26 - barb * 0.25, 38];
+  const outerControl = [50 + bend, 58];
+  const innerControl = [46 + bend * 0.15, 66];
+  return [
+    `M${n(tip[0] ?? 0)} ${n(tip[1] ?? 0)}`,
+    `L${n(rightHead[0] ?? 0)} ${n(rightHead[1] ?? 0)}`,
+    `L${n(rightNeck[0] ?? 0)} ${n(rightNeck[1] ?? 0)}`,
+    `Q${n(outerControl[0] ?? 0)} ${n(outerControl[1] ?? 0)} ${n(tailOuter[0] ?? 0)} ${n(tailOuter[1] ?? 0)}`,
+    `L${n(tailInner[0] ?? 0)} ${n(tailInner[1] ?? 0)}`,
+    `Q${n(innerControl[0] ?? 0)} ${n(innerControl[1] ?? 0)} ${n(leftNeck[0] ?? 0)} ${n(leftNeck[1] ?? 0)}`,
+    `L${n(leftHead[0] ?? 0)} ${n(leftHead[1] ?? 0)}`,
+    "Z",
+  ].join(" ");
 }

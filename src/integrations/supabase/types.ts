@@ -41,6 +41,7 @@ export type Database = {
           email_domain: string | null
           email_sender_name: string
           id: boolean
+          jwt_ttl_minutes: number
           password_change_delay_days: number
           pow_difficulty_bits: number
           pow_salt_ttl_seconds: number
