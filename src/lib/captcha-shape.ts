@@ -9,6 +9,9 @@ export function generateCaptchaArrow(random: Random): CaptchaArrow {
   return { bend: 22 + random(24), barb: 8 + random(12) };
 }
 
+/** Алиас для совместимости с кодом, ожидающим radii */
+export const generateCaptchaRadii = generateCaptchaArrow;
+
 /** Четыре поворота одной фигуры с шагом 90°, в случайном порядке. */
 export function generateCaptchaRotations(random: Random): number[] {
   const base = random(90);
@@ -47,3 +50,7 @@ export function captchaArrowPath(shape: CaptchaArrow): string {
     "Z",
   ].join(" ");
 }
+
+/** Алиас для совместимости с AuthSheet */
+export const captchaPath = (shape: any) => captchaArrowPath(shape as CaptchaArrow);
+

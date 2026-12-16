@@ -113,26 +113,23 @@ export const registerAccount = createServerFn({ method: "POST" })
       .maybeSingle();
     if (!consumed) throw new Error("Капча уже использована. Обновите картинки.");
 
-    const { error: createError } = await supabaseAdmin.auth.admin.createUser({
+    const { data: user, error: createError } = await supabaseAdmin.auth.admin.createUser({
       email,
       password: data.password,
       email_confirm: false,
       user_metadata: { nickname: data.nickname },
     });
-    if (createError) {
+    if (createError || !user.user) {
       await supabaseAdmin.from("captcha_challenges").update({ used_at: null }).eq("id", challenge.id);
-      console.error("registerAccount createUser failed", createError.code, createError.message);
-      throw new Error(accountCreationErrorMessage(createError));
+      console.error("registerAccount createUser failed", createError?.code, createError?.message);
+      throw new Error(accountCreationErrorMessage(createError || { message: "Failed to create user" }));
     }
 
-    const emailRedirectTo = verificationRedirect();
-    const { error: emailError } = await supabaseAdmin.auth.resend({
-      type: "signup",
-      email,
-      ...(emailRedirectTo ? { options: { emailRedirectTo } } : {}),
-    });
-    if (emailError) {
-      console.error("registerAccount resend failed", emailError.code, emailError.message);
+    const { sendSignupCode } = await import("./email-code.server");
+    try {
+      await sendSignupCode(user.user);
+    } catch (emailError) {
+      console.error("registerAccount sendSignupCode failed", emailError instanceof Error ? emailError.message : "unknown");
       throw new Error("Учётная запись создана, но письмо не отправлено. Войдите с этой почтой и нажмите «Отправить письмо снова».");
     }
     return { ok: true, email };
@@ -178,3 +175,20 @@ export const signInWithRoot = createServerFn({ method: "POST" })
     if (error || !signIn.session) throw new Error("Неверный логин или пароль");
     return { accessToken: signIn.session.access_token, refreshToken: signIn.session.refresh_token };
   });
+
+export const resendVerificationCode = createServerFn({ method: "POST" })
+  .inputValidator((input) => z.object({ email: z.string().trim().email() }).parse(input))
+  .handler(async ({ data }) => {
+    const { resendSignupCode } = await import("./email-code.server");
+    await resendSignupCode(data.email);
+    return { ok: true };
+  });
+
+export const confirmVerificationCode = createServerFn({ method: "POST" })
+  .inputValidator((input) => z.object({ email: z.string().trim().email(), code: z.string().length(6) }).parse(input))
+  .handler(async ({ data }) => {
+    const { confirmSignupCode } = await import("./email-code.server");
+    await confirmSignupCode(data.email, data.code);
+    return { ok: true };
+  });
+
